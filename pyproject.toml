@@ -1,0 +1,25 @@
+[project]
+name = "lookbook"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "asynciolimiter>=1.2.0",
+    "rich>=14.1.0",
+    "rnet>=2.4.2",
+    "selectolax>=0.4.0",
+    "torch",
+    "torchvision",
+    "torchaudio",
+    "open-clip-torch",
+    "tqdm",
+    "pillow",
+    "numpy",
+    "pandas",
+    "boto3>=1.40.50",
+    "s3fs>=0.4.2",
+    "awscli>=1.42.64",
+    "smart-open>=7.4.2",
+    "scikit-learn>=1.7.2",
+]

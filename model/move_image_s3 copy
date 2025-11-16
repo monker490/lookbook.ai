@@ -1,0 +1,134 @@
+#!/usr/bin/env python3
+import boto3
+import sys
+import os
+from botocore.exceptions import ClientError
+from utils.load_aws_creds import load_aws_session
+
+# ----------------------------------------------------------------------
+# Configuration – edit these values
+# ----------------------------------------------------------------------
+BUCKET_NAME   = 'lookbooktraining'                # <-- your bucket
+SRC_PREFIX    = 'fashion_dataset_/fashion-dataset/images/'               # source "folder" (include trailing /)
+DEST_PREFIX   = 'fashion_dataset_/images/'        # destination "folder"
+IMAGE_EXTS    = {'.jpg', '.jpeg', '.png', '.gif', '.bmp', '.webp', '.tiff'}
+
+# Set to True if you want to *move* (copy + delete original)
+DELETE_AFTER_COPY = True
+
+# ----------------------------------------------------------------------
+def list_first_level_prefixes(s3, bucket):
+    """List all top-level prefixes in a bucket to help debug"""
+    print("\n🔍 Scanning bucket for available prefixes...")
+    try:
+        response = s3.list_objects_v2(Bucket=bucket, Delimiter='/', MaxKeys=100)
+        prefixes = response.get('CommonPrefixes', [])
+        if prefixes:
+            print("Found prefixes:")
+            for prefix in prefixes:
+                print(f"  - {prefix['Prefix']}")
+        else:
+            print("No prefixes found with delimiter '/'")
+        print()
+    except Exception as e:
+        print(f"Could not scan prefixes: {e}\n")
+
+def main():
+    # Create S3 client using AWS credentials
+    session = load_aws_session()
+    s3 = session.client('s3')
+
+    # Verify bucket exists
+    try:
+        s3.head_bucket(Bucket=BUCKET_NAME)
+        print(f"✓ Connected to bucket: {BUCKET_NAME}")
+    except ClientError as e:
+        print(f"✗ Error connecting to bucket {BUCKET_NAME}: {e}", file=sys.stderr)
+        return
+
+    # Debug: list available prefixes
+    list_first_level_prefixes(s3, BUCKET_NAME)
+
+    print(f"Searching for images in: {SRC_PREFIX}")
+    print(f"Destination: {DEST_PREFIX}")
+
+    paginator = s3.get_paginator('list_objects_v2')
+    pages = paginator.paginate(Bucket=BUCKET_NAME, Prefix=SRC_PREFIX)
+
+    copied = 0
+    deleted = 0
+    errors = 0
+    total_objects = 0
+
+    for page in pages:
+        if 'Contents' not in page:
+            print(f"No contents in this page. IsTruncated: {page.get('IsTruncated', False)}")
+            continue
+            
+        page_count = len(page['Contents'])
+        total_objects += page_count
+        print(f"Processing page with {page_count} objects...")
+        
+        for obj in page['Contents']:
+            key = obj['Key']
+            print(f"  Found: {key}")
+
+            # Skip "folder" placeholder objects
+            if key.endswith('/'):
+                continue
+
+            # Filter only image files
+            _, ext = os.path.splitext(key)
+            if ext.lower() not in IMAGE_EXTS:
+                continue
+
+            # Build destination key
+            rel_path = key[len(SRC_PREFIX):]          # strip source prefix
+            dest_key = DEST_PREFIX + rel_path
+
+            # Safety check: don't copy file to itself
+            if key == dest_key:
+                print(f"Skipping {key} (same source and destination)")
+                continue
+
+            try:
+                # 1. Copy
+                copy_source = {'Bucket': BUCKET_NAME, 'Key': key}
+                s3.copy_object(CopySource=copy_source,
+                               Bucket=BUCKET_NAME,
+                               Key=dest_key,
+                               ACL='private')   # adjust ACL as needed
+                copied += 1
+                print(f"Copied: {key} → {dest_key}")
+
+                # 2. Optional delete original
+                if DELETE_AFTER_COPY:
+                    try:
+                        s3.delete_object(Bucket=BUCKET_NAME, Key=key)
+                        deleted += 1
+                        print(f"Deleted original: {key}")
+                    except ClientError as e:
+                        print(f"ERROR deleting {key}: {e}", file=sys.stderr)
+                        errors += 1
+
+            except ClientError as e:
+                print(f"ERROR copying {key}: {e}", file=sys.stderr)
+                errors += 1
+
+    print("\n=== Summary ===")
+    print(f"Total objects found: {total_objects}")
+    print(f"Images copied: {copied}")
+    if DELETE_AFTER_COPY:
+        print(f"Originals deleted: {deleted}")
+    if errors > 0:
+        print(f"Errors encountered: {errors}", file=sys.stderr)
+    
+    if total_objects == 0:
+        print("\n⚠️  WARNING: No objects found!")
+        print("Possible reasons:")
+        print(f"  1. Prefix '{SRC_PREFIX}' doesn't exist")
+        print(f"  2. Bucket '{BUCKET_NAME}' is empty")
+        print(f"  3. Permissions issue")
+
+if __name__ == '__main__':
+    main()
