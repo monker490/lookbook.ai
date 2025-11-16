@@ -16,10 +16,5 @@ dependencies = [
     "tqdm",
     "pillow",
     "numpy",
-    "pandas",
-    "boto3>=1.40.50",
-    "s3fs>=0.4.2",
-    "awscli>=1.42.64",
-    "smart-open>=7.4.2",
-    "scikit-learn>=1.7.2",
+    "pandas"
 ]
